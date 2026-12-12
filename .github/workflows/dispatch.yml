@@ -3,9 +3,11 @@ name: sea-dispatch
 # 每 5 分钟触发一次，job 内连跑 5 次、每次间隔 60 秒，
 # 等效于「每分钟都有人敲一次派发端点」。public 仓库的 Actions 分钟数不计量，
 # 所以这个跑法不烧额度。
+# 第二条 cron（每月 1 日）只用于保活：GitHub 会在仓库 60 天无活动后停用 schedule。
 on:
   schedule:
     - cron: "*/5 * * * *"
+    - cron: "0 0 1 * *"
   workflow_dispatch:
 
 jobs:
@@ -28,3 +30,20 @@ jobs:
             fi
             if [ "$i" -lt 5 ]; then sleep 60; fi
           done
+
+  keepalive:
+    # 仅每月 1 日那次触发：提交一个空文件，避免仓库 60 天无活动被 GitHub 停用 schedule
+    if: github.event_name == 'schedule' && github.event.schedule == '0 0 1 * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Touch keepalive file
+        run: |
+          git config user.name "sea-dispatch-bot"
+          git config user.email "sea-dispatch-bot@users.noreply.github.com"
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .keepalive
+          git add .keepalive
+          git commit -m "keepalive $(date -u +%F)" || { echo "nothing to commit"; exit 0; }
+          git push
