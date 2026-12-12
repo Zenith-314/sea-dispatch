@@ -1,0 +1,30 @@
+name: sea-dispatch
+
+# 每 5 分钟触发一次，job 内连跑 5 次、每次间隔 60 秒，
+# 等效于「每分钟都有人敲一次派发端点」。public 仓库的 Actions 分钟数不计量，
+# 所以这个跑法不烧额度。
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  poke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Poke dispatch endpoint once per minute
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          TARGET="https://love.zenithmath.online/api/cron/dispatch"
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /tmp/out.json -w "%{http_code}" -m 25 \
+              -H "Authorization: Bearer $CRON_SECRET" "$TARGET" || echo "000")
+            body=$(head -c 240 /tmp/out.json 2>/dev/null | tr -d '\n')
+            echo "poke $i -> http=$code $body"
+            if [ "$code" != "200" ]; then
+              echo "::warning::poke $i failed with $code"
+            fi
+            if [ "$i" -lt 5 ]; then sleep 60; fi
+          done
